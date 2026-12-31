@@ -7,6 +7,7 @@ import {
 	Play,
 	Pause,
 	Upload,
+	Download,
 	Loader2,
 	ChevronDown,
 	Settings,
@@ -50,6 +51,7 @@ export function AudioRecorder({
 	const [selectedDevice, setSelectedDevice] = useState("");
 	const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
 	const [isUploading, setIsUploading] = useState(false);
+	const [uploadFailed, setUploadFailed] = useState(false);
 
 	const micContainerRef = useRef<HTMLDivElement>(null);
 
@@ -239,6 +241,7 @@ export function AudioRecorder({
 		if (!recordedBlob) return;
 
 		setIsUploading(true);
+		setUploadFailed(false);
 		try {
 			await onRecordingComplete(
 				recordedBlob,
@@ -250,18 +253,40 @@ export function AudioRecorder({
 			setRecordingTime(0);
 			onClose();
 		} catch (error) {
+			// Keep recordedBlob: it is the only copy of the recording.
 			console.error("Failed to upload recording:", error);
-			alert("Failed to upload recording");
+			setUploadFailed(true);
 		} finally {
 			setIsUploading(false);
 		}
 	};
 
+	// Save the recording to disk. Works while an upload is pending or after
+	// one failed, so a recording never depends on the network to survive.
+	const handleSaveCopy = () => {
+		if (!recordedBlob) return;
+		const url = URL.createObjectURL(recordedBlob);
+		const link = document.createElement("a");
+		link.href = url;
+		link.download = `${title || `Recording ${new Date().toISOString()}`}.webm`;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	};
+
 	// Handle dialog close
 	const handleClose = () => {
+		// Esc, the X and a click outside all land here; none of them should
+		// silently throw away a recording that has not been uploaded.
+		if (
+			recordedBlob &&
+			!window.confirm("Discard this recording? It has not been uploaded.")
+		) {
+			return;
+		}
 		if (isRecording) {
 			stopRecording();
 		}
+		setUploadFailed(false);
 		setRecordedBlob(null);
 		setTitle("");
 		setRecordingTime(0);
@@ -467,9 +492,31 @@ export function AudioRecorder({
 								)}
 							</Button>
 						)}
+
+						{recordedBlob && (
+							<Button
+								onClick={handleSaveCopy}
+								size="lg"
+								variant="outline"
+								className="px-6 py-3 rounded-xl font-medium"
+							>
+								<Download className="h-5 w-5 mr-2" />
+								Save a copy
+							</Button>
+						)}
 					</div>
 
-					{recordedBlob && (
+					{recordedBlob && uploadFailed && (
+						<div
+							role="alert"
+							className="text-center text-sm text-red-600 dark:text-red-400"
+						>
+							Upload failed. Your recording is still here: try again, or save
+							a copy to this device.
+						</div>
+					)}
+
+					{recordedBlob && !uploadFailed && (
 						<div className="text-center text-sm text-green-600 dark:text-green-400">
 							✓ Recording completed! Review and upload when ready.
 						</div>

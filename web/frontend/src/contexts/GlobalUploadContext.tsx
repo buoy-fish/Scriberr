@@ -8,6 +8,7 @@ import {
 import { useLocation } from "react-router-dom";
 import { useAudioUpload, useMultiTrackUpload } from "@/features/transcription/hooks/useAudioFiles";
 import { useToast } from "@/components/ui/toast";
+import { uploadAll } from "@/lib/uploadAll";
 import { MultiTrackUploadDialog } from "@/features/transcription/components/MultiTrackUploadDialog";
 
 // Types
@@ -24,9 +25,10 @@ interface UploadProgress {
 
 interface GlobalUploadContextValue {
     // File upload
+    /** Resolves to the number of files that failed to upload. */
     handleFileSelect: (
         files: File | File[] | FileWithType | FileWithType[]
-    ) => Promise<void>;
+    ) => Promise<number>;
     // Multi-track
     handleMultiTrackUpload: (
         files: File[],
@@ -80,7 +82,7 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
                 }
             });
 
-            if (processedFiles.length === 0) return;
+            if (processedFiles.length === 0) return 0;
 
             setIsUploading(true);
 
@@ -99,51 +101,36 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
                 });
             }
 
-            let successCount = 0;
-
             // Upload files sequentially
-            for (let i = 0; i < processedFiles.length; i++) {
-                const fileItem = processedFiles[i];
-                const file = fileItem.file;
-                const isVideo = fileItem.isVideo;
-
-                try {
-                    await uploadFile({ file, isVideo });
-
+            const { succeeded: successCount, failed } = await uploadAll(
+                processedFiles,
+                ({ file, isVideo }) => uploadFile({ file, isVideo }),
+                (i, error) => {
                     if (isOnDashboard) {
                         setUploadProgress((prev) =>
                             prev.map((item, index) =>
-                                index === i
-                                    ? { ...item, status: "success", error: undefined }
-                                    : item
+                                index !== i
+                                    ? item
+                                    : error === undefined
+                                        ? { ...item, status: "success", error: undefined }
+                                        : {
+                                            ...item,
+                                            status: "error",
+                                            error:
+                                                error instanceof Error
+                                                    ? error.message
+                                                    : "Upload failed",
+                                        }
                             )
                         );
-                    }
-                    successCount++;
-                } catch (error) {
-                    if (isOnDashboard) {
-                        setUploadProgress((prev) =>
-                            prev.map((item, index) =>
-                                index === i
-                                    ? {
-                                        ...item,
-                                        status: "error",
-                                        error:
-                                            error instanceof Error
-                                                ? error.message
-                                                : "Upload failed",
-                                    }
-                                    : item
-                            )
-                        );
-                    } else {
+                    } else if (error !== undefined) {
                         toast({
                             title: "Upload Failed",
-                            description: `Failed to upload ${file.name}`,
+                            description: `Failed to upload ${processedFiles[i].file.name}`,
                         });
                     }
                 }
-            }
+            );
 
             setIsUploading(false);
 
@@ -159,6 +146,8 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
             if (isOnDashboard && successCount === fileArray.length) {
                 setTimeout(() => setUploadProgress([]), 3000);
             }
+
+            return failed;
         },
         [isOnDashboard, uploadFile, toast]
     );
@@ -229,7 +218,11 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
     const handleRecordingComplete = useCallback(
         async (blob: Blob, title: string) => {
             const file = new File([blob], `${title}.webm`, { type: blob.type });
-            await handleFileSelect(file);
+            // Throw on failure so the recorder keeps the recording: it is the
+            // only copy until the server has it.
+            if ((await handleFileSelect(file)) > 0) {
+                throw new Error("Upload failed");
+            }
         },
         [handleFileSelect]
     );
