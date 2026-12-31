@@ -31,7 +31,7 @@ import {
 interface AudioRecorderProps {
 	isOpen: boolean;
 	onClose: () => void;
-	onRecordingComplete: (blob: Blob, title: string) => void;
+	onRecordingComplete: (blob: Blob, title: string, signal?: AbortSignal) => void | Promise<void>;
 }
 
 export function AudioRecorder({
@@ -52,6 +52,7 @@ export function AudioRecorder({
 	const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
 	const [isUploading, setIsUploading] = useState(false);
 	const [uploadFailed, setUploadFailed] = useState(false);
+	const uploadAbortRef = useRef<AbortController | null>(null);
 
 	const micContainerRef = useRef<HTMLDivElement>(null);
 
@@ -242,10 +243,16 @@ export function AudioRecorder({
 
 		setIsUploading(true);
 		setUploadFailed(false);
+		// A stuck upload must not strand the recording behind a disabled
+		// button: Cancel aborts it and lands in the catch below. No timeout,
+		// because a long memo on a slow field link is legitimately slow.
+		const abort = new AbortController();
+		uploadAbortRef.current = abort;
 		try {
 			await onRecordingComplete(
 				recordedBlob,
 				title || `Recording ${new Date().toISOString()}`,
+				abort.signal,
 			);
 			// Reset state
 			setRecordedBlob(null);
@@ -278,11 +285,12 @@ export function AudioRecorder({
 		// Esc, the X and a click outside all land here; none of them should
 		// silently throw away a recording that has not been uploaded.
 		if (
-			recordedBlob &&
+			(recordedBlob || isRecording) &&
 			!window.confirm("Discard this recording? It has not been uploaded.")
 		) {
 			return;
 		}
+		uploadAbortRef.current?.abort();
 		if (isRecording) {
 			stopRecording();
 		}
@@ -490,6 +498,17 @@ export function AudioRecorder({
 										Upload Recording
 									</>
 								)}
+							</Button>
+						)}
+
+						{recordedBlob && isUploading && (
+							<Button
+								onClick={() => uploadAbortRef.current?.abort()}
+								size="lg"
+								variant="outline"
+								className="px-6 py-3 rounded-xl font-medium"
+							>
+								Cancel upload
 							</Button>
 						)}
 

@@ -27,7 +27,8 @@ interface GlobalUploadContextValue {
     // File upload
     /** Resolves to the number of files that failed to upload. */
     handleFileSelect: (
-        files: File | File[] | FileWithType | FileWithType[]
+        files: File | File[] | FileWithType | FileWithType[],
+        signal?: AbortSignal
     ) => Promise<number>;
     // Multi-track
     handleMultiTrackUpload: (
@@ -37,7 +38,7 @@ interface GlobalUploadContextValue {
     ) => Promise<void>;
     openMultiTrackDialog: () => void;
     // Recording completion
-    handleRecordingComplete: (blob: Blob, title: string) => Promise<void>;
+    handleRecordingComplete: (blob: Blob, title: string, signal?: AbortSignal) => Promise<void>;
     // State
     isUploading: boolean;
     uploadProgress: UploadProgress[];
@@ -71,7 +72,7 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
     } | null>(null);
 
     const handleFileSelect = useCallback(
-        async (files: File | File[] | FileWithType | FileWithType[]) => {
+        async (files: File | File[] | FileWithType | FileWithType[], signal?: AbortSignal) => {
             // Normalize input to an array of FileWithType objects
             const fileArray = Array.isArray(files) ? files : [files];
             const processedFiles = fileArray.map((item) => {
@@ -104,7 +105,7 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
             // Upload files sequentially
             const { succeeded: successCount, failed } = await uploadAll(
                 processedFiles,
-                ({ file, isVideo }) => uploadFile({ file, isVideo }),
+                ({ file, isVideo }) => uploadFile({ file, isVideo, signal }),
                 (i, error) => {
                     if (isOnDashboard) {
                         setUploadProgress((prev) =>
@@ -216,11 +217,11 @@ export function GlobalUploadProvider({ children }: PropsWithChildren) {
     }, []);
 
     const handleRecordingComplete = useCallback(
-        async (blob: Blob, title: string) => {
+        async (blob: Blob, title: string, signal?: AbortSignal) => {
             const file = new File([blob], `${title}.webm`, { type: blob.type });
             // Throw on failure so the recorder keeps the recording: it is the
             // only copy until the server has it.
-            if ((await handleFileSelect(file)) > 0) {
+            if ((await handleFileSelect(file, signal)) > 0) {
                 throw new Error("Upload failed");
             }
         },

@@ -55,6 +55,16 @@ export function useAuth() {
     }, [token, storeLogout]);
 
 
+    // For the automatic expiry checks only. When a login proxy has signed the
+    // browser out, the token refresh fails for that reason alone; logging out
+    // would swap the page for the login form and destroy in-memory work such
+    // as an unsent recording. The banner handles it; the refresh is retried
+    // on the next check.
+    const autoLogout = useCallback(() => {
+        if (useAuthStore.getState().gatewaySignedOut) return;
+        logout();
+    }, [logout]);
+
     const login = useCallback((newToken: string) => {
         setToken(newToken);
         setRequiresRegistration(false);
@@ -111,7 +121,7 @@ export function useAuth() {
                 if (!token) return;
                 if (isTokenExpired(token)) {
                     const newToken = await tryRefresh();
-                    if (!newToken) logout();
+                    if (!newToken) autoLogout();
                 }
             };
             tokenCheckIntervalRef.current = setInterval(checkTokenExpiry, 60000);
@@ -121,7 +131,7 @@ export function useAuth() {
         return () => {
             if (tokenCheckIntervalRef.current) clearInterval(tokenCheckIntervalRef.current);
         };
-    }, [token, isTokenExpired, logout, tryRefresh]);
+    }, [token, isTokenExpired, logout, autoLogout, tryRefresh]);
 
     // Initial check (equivalent to old AuthProvider mount effect)
     useEffect(() => {
@@ -140,7 +150,7 @@ export function useAuth() {
                         if (token && isTokenExpired(token)) {
                             // Try refresh or logout
                             const Refreshed = await tryRefresh();
-                            if (!Refreshed) logout();
+                            if (!Refreshed) autoLogout();
                         }
                     }
                 }
@@ -151,7 +161,7 @@ export function useAuth() {
             }
         };
         initializeAuth();
-    }, [isInitialized, setRequiresRegistration, setInitialized, token, isTokenExpired, tryRefresh, logout]);
+    }, [isInitialized, setRequiresRegistration, setInitialized, token, isTokenExpired, tryRefresh, autoLogout]);
 
     return {
         token,
