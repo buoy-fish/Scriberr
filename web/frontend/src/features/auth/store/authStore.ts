@@ -6,6 +6,8 @@ interface AuthState {
     isAuthenticated: boolean;
     requiresRegistration: boolean;
     isInitialized: boolean;
+    /** A proxy in front of the app wants a fresh login (see lib/sessionGuard). Not persisted. */
+    gatewaySignedOut: boolean;
     setToken: (token: string | null) => void;
     setRequiresRegistration: (requires: boolean) => void;
     setInitialized: (initialized: boolean) => void;
@@ -19,6 +21,7 @@ export const useAuthStore = create<AuthState>()(
             isAuthenticated: false,
             requiresRegistration: false,
             isInitialized: false,
+            gatewaySignedOut: false,
             setToken: (token) => set({ token, isAuthenticated: !!token }),
             setRequiresRegistration: (requires) => set({ requiresRegistration: requires }),
             setInitialized: (initialized) => set({ isInitialized: initialized }),

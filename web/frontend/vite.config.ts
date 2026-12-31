@@ -12,6 +12,17 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Page loads must reach the network. The defaults serve every
+      // navigation from a cached index.html, which hides a login proxy
+      // (Cloudflare Access, oauth2-proxy...): once its session expires the
+      // shell still loads, every API call fails, and a reload cannot recover.
+      // So: no navigation fallback, and no HTML in the precache (workbox
+      // would otherwise answer "/" with the precached index.html).
+      // JS and CSS stay precached; the app has no offline mode to lose.
+      workbox: {
+        navigateFallback: null,
+        globPatterns: ['**/*.{js,css}'],
+      },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'],
       manifest: {
         name: 'Scriberr',
